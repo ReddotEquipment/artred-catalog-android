@@ -65,7 +65,14 @@ final class SiteBrowser implements SiteParser.Pages {
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response) {
                 if (!r.isForMainFrame()) return;
                 if (response.getStatusCode()==429) {
-                    try { PublicSite.pause(); } catch (PublicSite.Paused limit) { fail(limit); }
+                    String delay = null;
+                    java.util.Map<String,String> headers = response.getResponseHeaders();
+                    if (headers != null) {
+                        for (java.util.Map.Entry<String,String> h : headers.entrySet()) {
+                            if ("Retry-After".equalsIgnoreCase(h.getKey())) delay = h.getValue();
+                        }
+                    }
+                    fail(RequestLimits.rateLimited(RequestLimits.page(expected != null ? expected : r.getUrl().toString()), delay));
                 } else fail(new IOException("Website HTTP "+response.getStatusCode()));
             }
             @Override public void onPageFinished(WebView v,String url) {
@@ -92,9 +99,9 @@ final class SiteBrowser implements SiteParser.Pages {
         try {
             SERIAL.lockInterruptibly();
             try {
-                PublicSite.checkPause();
+                RequestLimits.check(RequestLimits.page(url));
                 PublicSite.pace();
-                PublicSite.checkPause();
+                RequestLimits.check(RequestLimits.page(url));
                 main.post(() -> {
                     if (closed || result.isDone() || dialog!=null) {
                         result.completeExceptionally(new IOException("Browser unavailable"));
@@ -165,7 +172,7 @@ final class SiteBrowser implements SiteParser.Pages {
                     }
                     if (pending!=null && !pending.isDone()) {
                         Log.w(PublicSite.LOG,"Security Check "+expected);
-                        try { PublicSite.verificationRequired(); } catch (PublicSite.Paused e) { fail(e); }
+                        fail(RequestLimits.verificationRequired(RequestLimits.page(expected)));
                     }
                     return;
                 }
@@ -176,7 +183,7 @@ final class SiteBrowser implements SiteParser.Pages {
                         return;
                     }
                     CookieManager.getInstance().flush();
-                    PublicSite.verified();
+                    RequestLimits.verified();
                     challenge=false;
                     Runnable action=resume;
                     dismiss();
@@ -192,7 +199,7 @@ final class SiteBrowser implements SiteParser.Pages {
     }
 
     void verify(Activity host,Runnable after) {
-        if (closed || dialog!=null || !PublicSite.needsVerification()) return;
+        if (closed || dialog!=null || !RequestLimits.needsVerification()) return;
         resume=after;
         dialog=new Dialog(host,android.R.style.Theme_Material_Light_NoActionBar);
         LinearLayout panel=new LinearLayout(host);

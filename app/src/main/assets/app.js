@@ -180,12 +180,20 @@ function requestStatus(key) {
   if (!error) {
     return loading && !data ? '<p class="request-status" role="status">Loading from ARTRED…</p>' : "";
   }
+  if (key === "catalog" && route().page === "home" && productById.size) {
+    if (error.includes("verification required")) {
+      return '<button class="sync-note" data-verify>Verify to update the catalog ' + icon("arrow", 15) + '</button>';
+    }
+    return '<a class="sync-note" href="#products" data-category="">Viewing saved catalog · Update details ' +
+      icon("arrow", 15) + '</a>';
+  }
   if (error.includes("verification required")) {
     return '<div class="request-status request-error"><div>ARTRED needs a website check to update.' +
       (data ? ' You can still browse saved content.' : '') + '</div><button class="button" data-verify>Verify</button></div>';
   }
   if (error.includes("Request limit reached")) {
-    return '<div class="request-status request-error">' + text(error) + '</div>';
+    return '<div class="request-status request-error"><div role="status">' + text(error) +
+      '</div><button type="button" class="button" data-retry="' + text(key) + '">Retry</button></div>';
   }
   const message = data ? "Refresh incomplete. Showing available cached content." : "Could not load from ARTRED.";
   return '<div class="request-status request-error"><div><span role="status">' + text(message) + '</span>' +
@@ -552,10 +560,14 @@ document.addEventListener("error", event => {
     if (img.parentElement?.classList.contains("cover")) { img.remove(); return; }
     const fallback = document.createElement("button");
     fallback.className = img.className+" image-failed";
-    fallback.textContent = "Retry image";
+    fallback.textContent = window.ArtredAndroid.canVerify() ? "Verify" : "Retry image";
     fallback.onclick = e => {
       e.preventDefault();
       e.stopPropagation();
+      if (window.ArtredAndroid.canVerify()) {
+        window.ArtredAndroid.verifyWebsite();
+        return;
+      }
       img.src += "&retry="+Date.now();
       fallback.replaceWith(img);
     };

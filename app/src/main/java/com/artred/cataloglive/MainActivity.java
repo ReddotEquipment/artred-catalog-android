@@ -184,10 +184,16 @@ public class MainActivity extends Activity {
                     .putString("records", records).commit();
         }
 
+        @JavascriptInterface public boolean canVerify() {
+            return RequestLimits.needsVerification();
+        }
+
         @JavascriptInterface public void verifyWebsite() {
             runOnUiThread(() -> {
-                if (site!=null && !isDestroyed() && !isFinishing())
-                    site.verify(MainActivity.this, () -> web.evaluateJavascript("window.websiteVerified()",null));
+                if (site == null || isDestroyed() || isFinishing()) return;
+                Runnable refresh = () -> web.evaluateJavascript("window.websiteVerified()", null);
+                if (RequestLimits.needsVerification()) site.verify(MainActivity.this, refresh);
+                else refresh.run();
             });
         }
 

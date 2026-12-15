@@ -16,6 +16,7 @@ public final class PhotoActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        RequestLimits.init(this);
         source = getIntent().getStringExtra("source");
         android.widget.FrameLayout root = new android.widget.FrameLayout(this);
         MainActivity.applyInsets(root);

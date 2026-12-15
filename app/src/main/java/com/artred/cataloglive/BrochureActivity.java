@@ -34,6 +34,7 @@ public final class BrochureActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        RequestLimits.init(this);
         url = getIntent().getStringExtra("brochure");
         if (url == null) { finish(); return; }
 

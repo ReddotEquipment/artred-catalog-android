@@ -24,9 +24,19 @@ assert "FIXTURES PASS" in baseline and "daily website notification" not in basel
 assert "Posted daily website notification: 1 entries" in run(1)
 assert "Updated daily website notification: 2 entries" in run(2)
 assert run(2).count("daily website notification") == 2
-assert "Request limit reached" in run(3)
-adb("shell","am","force-stop",package)
-assert "Request limit reached" in run(4)
+for phase in range(3, 14):
+    adb("shell", "am", "force-stop", package)
+    log = run(phase, phase not in (4, 6, 12))
+    assert f"LIMITS PASS phase={phase}" in log, log
+    if phase in (3, 4, 13):
+        assert "catalog refresh failed: Request limit reached" in log and "News page=" in log, log
+    elif phase in (5, 6):
+        assert "news refresh failed: Request limit reached" in log and "Category " in log, log
+    elif phase == 9:
+        assert "Website verification required" in log and "Request limit reached" not in log, log
+    elif phase != 11:
+        assert "Category " in log and "News page=" in log and "Request limit reached" not in log, log
+    print(f"PASS limits phase {phase}", flush=True)
 adb("shell","am","force-stop",package)
 assert "FIXTURES PASS" in run(0,True)
 print("PASS: thumbnail, deferred pages, fresh cache, persistent pause, discovery, deduplication, pagination, loop, cache, specs, no cover, baseline, single, digest, repeat")

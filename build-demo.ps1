@@ -22,7 +22,7 @@ New-Item -ItemType Directory -Path $classes -Force | Out-Null
 $assetPath = Join-Path $source 'assets'
 $manifestSource = Join-Path $source 'AndroidManifest.xml'
 $packageName = 'com.artred.cataloglive'
-$apkName = 'ARTRED-v0.1.2.apk'
+$apkName = 'ARTRED-v0.1.3.apk'
 $extraFiles = @()
 if ($Fixture) {
     $fixtureSource = Join-Path $PSScriptRoot 'fixtures\app'
@@ -46,7 +46,7 @@ $resources = Join-Path $stage 'resources.zip'
 $unsigned = Join-Path $stage 'base.apk'
 $linkArguments = @(
     'link', '-I', $platform, '--manifest', $manifest, '--min-sdk-version', '24',
-    '--target-sdk-version', '36', '--version-code', '3', '--version-name', '0.1.2',
+    '--target-sdk-version', '36', '--version-code', '4', '--version-name', '0.1.3',
     '--java', $resourceJava, '--custom-package', 'com.artred.cataloglive',
     '-A', $assetPath, '-o', $unsigned, $resources
 )

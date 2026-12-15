@@ -60,42 +60,6 @@ final class PublicSite {
         return mediaHost(uri) ? uri.toASCIIString() : "";
     }
 
-    // The activity, image loader and JobService share this per-install cooldown.
-    private static volatile android.content.SharedPreferences limits;
-    static void init(android.content.Context context) {
-        limits = context.getApplicationContext().getSharedPreferences("website-limits",0);
-    }
-    static final class Paused extends IOException {
-        Paused(long until) {
-            super(needsVerification() ? "Website verification required." : "Request limit reached. Please try after " +
-                    new java.text.SimpleDateFormat("HH:mm", Locale.US).format(new java.util.Date(until)) + ".");
-        }
-    }
-    static void checkPause() throws Paused {
-        if (limits == null) return;
-        long until = limits.getLong("pausedUntil",0);
-        if (until > System.currentTimeMillis()) throw new Paused(until);
-    }
-    static boolean needsVerification() {
-        return limits!=null && limits.getBoolean("challenge",false)
-                && limits.getLong("pausedUntil",0)>System.currentTimeMillis();
-    }
-    static void verified() {
-        if (limits!=null && limits.getBoolean("challenge",false))
-            limits.edit().remove("challenge").remove("pausedUntil").apply();
-    }
-    static void verificationRequired() throws Paused {
-        long until=System.currentTimeMillis()+60*60_000L;
-        if (limits!=null) limits.edit().putBoolean("challenge",true).putLong("pausedUntil",until).apply();
-        throw new Paused(until);
-    }
-    static void pause() throws Paused {
-        long until = System.currentTimeMillis() + 60 * 60_000L;
-        if (limits != null) limits.edit().putBoolean("challenge",false).putLong("pausedUntil",until).apply();
-        Log.w(LOG, "HTTP 429. Pausing website requests for one hour.");
-        throw new Paused(until);
-    }
-
     // Serialize HTML reads, including the response check, so queued reads can stop.
 
     private static long nextRequest;
@@ -109,12 +73,12 @@ final class PublicSite {
         nextRequest = android.os.SystemClock.elapsedRealtime() + 2500;
     }
 
-    static HttpsURLConnection open(String url, String accept, boolean media, Network network) throws IOException {
+    static HttpsURLConnection open(String url, String accept, Network network) throws IOException {
         URI uri = resolve(ORIGIN, url);
         for (int redirects = 0; redirects <= 5; redirects++) {
             checkInterrupted();
-            checkPause();
-            if (!(media ? mediaHost(uri) : official(uri))) throw new IOException("Unsupported HTTPS URL " + url);
+            RequestLimits.check(RequestLimits.Scope.MEDIA);
+            if (!mediaHost(uri)) throw new IOException("Unsupported HTTPS URL " + url);
             HttpsURLConnection connection = (HttpsURLConnection) (network == null
                     ? uri.toURL().openConnection() : network.openConnection(uri.toURL()));
             connection.setInstanceFollowRedirects(false);
@@ -125,8 +89,9 @@ final class PublicSite {
             boolean handedOff = false;
             try {
                 int status = connection.getResponseCode();
-                if (!media || status != 200) Log.i(LOG, "HTTP " + status + " " + uri);
-                if (status == 429) pause();
+                if (status != 200) Log.i(LOG, "Media HTTP " + status + " " + uri.getHost());
+                if (status == 429) throw RequestLimits.rateLimited(RequestLimits.Scope.MEDIA,
+                        connection.getHeaderField("Retry-After"));
                 if (status == 200) {
                     handedOff = true;
                     return connection;

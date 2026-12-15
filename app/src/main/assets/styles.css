@@ -88,6 +88,7 @@ dd{font-weight:650;text-align:right}
 .empty a{margin-top:15px}
 .request-error{background:#fff1d9;color:#734317;text-align:left;border-radius:14px;margin:12px 0;overflow-wrap:anywhere}
 .request-error>div{flex:1}
+.sync-note{display:flex;align-items:center;gap:6px;min-height:44px;color:var(--accent);font-size:13px;font-weight:600;text-align:left}
 details{margin-top:5px;font-size:12px}
 .visually-hidden{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
 .request-error .button{flex:none}.request-error>div{min-width:0}

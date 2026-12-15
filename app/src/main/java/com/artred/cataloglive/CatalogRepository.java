@@ -49,7 +49,7 @@ final class CatalogRepository {
     }
 
     CatalogRepository(Context context, SiteParser.Pages pages, Network network, long freshnessMillis) {
-        PublicSite.init(context);
+        RequestLimits.init(context);
         this.freshnessMillis = freshnessMillis;
         folder = new File(context.getFilesDir(), "web-content-v1");
         assets=context.getAssets();
@@ -93,12 +93,13 @@ final class CatalogRepository {
             if (fromCache != null) fromCache.accept(previous);
             try {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Website check interrupted.");
-                PublicSite.checkPause();
                 long age = previous == null ? Long.MAX_VALUE : System.currentTimeMillis()-previous.optLong("syncedAt");
                 if (age>=0 && age<(CATALOG.equals(key) || key.startsWith(PRODUCT_PREFIX) ? freshnessMillis*48 : freshnessMillis)) {
                     Log.i(PublicSite.LOG,"Fresh cache "+key);
                     return new Update(previous,"");
                 }
+                boolean news = NEWS.equals(key) || key.startsWith(MORE) || key.startsWith(ARTICLE_PREFIX);
+                RequestLimits.check(news ? RequestLimits.Scope.NEWS : RequestLimits.Scope.PRODUCTS);
                 Update update = refresh(key, previous);
                 if (update.warning.isEmpty() && (CATALOG.equals(key) || NEWS.equals(key))) {
                     try {
@@ -262,7 +263,7 @@ final class CatalogRepository {
                 successful++;
                 Log.i(PublicSite.LOG, "Category " + key + " pages=" + list.pages + " products=" + list.items.length());
             } catch (IOException failed) {
-                if (failed instanceof PublicSite.Paused) throw failed;
+                if (failed instanceof RequestLimits.Paused) throw failed;
                 Log.w(PublicSite.LOG, failed.getMessage());
                 if (firstFailure.isEmpty()) firstFailure = failed.getMessage();
                 JSONObject prior = old.get(key);
