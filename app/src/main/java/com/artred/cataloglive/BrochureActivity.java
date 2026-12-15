@@ -39,11 +39,11 @@ public final class BrochureActivity extends Activity {
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setBackgroundColor(0xFFEFEDEA);
+        layout.setBackgroundColor(0xFFE6EFFF);
         MainActivity.applyInsets(layout);
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setBackgroundColor(0xFFF8F7F4);
+        toolbar.setBackgroundColor(0xFFF4F8FF);
         Button back = button("Back");
         back.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams backSize = new LinearLayout.LayoutParams(-2, dp(44));
@@ -51,7 +51,7 @@ public final class BrochureActivity extends Activity {
         toolbar.addView(back, backSize);
         TextView title = new TextView(this);
         title.setText("Product brochure");
-        title.setTextColor(0xFF242320);
+        title.setTextColor(0xFF102B50);
         title.setTextSize(18);
         toolbar.addView(title);
         layout.addView(toolbar);
@@ -153,11 +153,11 @@ public final class BrochureActivity extends Activity {
         Button button = new Button(this);
         button.setText(label);
         button.setAllCaps(false);
-        button.setTextColor(0xFF242320);
+        button.setTextColor(0xFF102B50);
         button.setPadding(dp(10), 0, dp(10), 0);
         GradientDrawable background = new GradientDrawable();
         background.setColor(Color.WHITE);
-        background.setStroke(dp(1), 0xFFE5E0DA);
+        background.setStroke(dp(1), 0xFFBFCEE5);
         button.setBackground(background);
         return button;
     }

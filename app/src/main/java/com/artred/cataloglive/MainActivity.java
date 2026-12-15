@@ -48,7 +48,7 @@ public class MainActivity extends Activity {
         repository = createRepository();
         media = new MediaCache(getCacheDir());
         web = new WebView(this);
-        web.setBackgroundColor(Color.rgb(244, 248, 248));
+        web.setBackgroundColor(Color.rgb(244, 248, 255));
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
                     case "index.html": return asset(relative, "text/html", "UTF-8");
                     case "app.js": return asset(relative, "application/javascript", "UTF-8");
                     case "styles.css": return asset(relative, "text/css", "UTF-8");
+                    case "media/artred-factory.jpg": return asset(relative, "image/jpeg", null);
                     case "media/artred-logo.png": return asset(relative, "image/png", null);
                     default: return unavailable();
                 }
@@ -84,7 +85,7 @@ public class MainActivity extends Activity {
             }
         });
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(244, 248, 248));
+        root.setBackgroundColor(Color.rgb(244, 248, 255));
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         applyInsets(root);
         setContentView(root);
@@ -130,20 +131,12 @@ public class MainActivity extends Activity {
         String source = uri.getQueryParameter("source");
         if (source == null || source.length() > 2000) return unavailable();
         try {
-            if ("cover".equals(uri.getQueryParameter("kind"))) {
-                if (!SiteParser.isNews(source)) return unavailable();
-                String key = CatalogRepository.ARTICLE_PREFIX + source;
-                JSONObject article = repository.cached(key);
-                if (article == null) article = repository.load(key,null).data;
-                if (article == null || article.optJSONArray("cover")==null) return unavailable();
-                source = article.optJSONArray("cover").optString(1);
-            }
             File image = media.get(source, false);
             android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
             android.graphics.BitmapFactory.decodeFile(image.getPath(),bounds);
             if (bounds.outWidth<=0 || bounds.outHeight<=0) return unavailable();
-            int limit = "cover".equals(uri.getQueryParameter("kind")) ? 384 : 3072;
+            int limit = 3072;
             if (Math.max(bounds.outWidth,bounds.outHeight)>limit) {
                 bounds.inSampleSize=1;
                 while (Math.max(bounds.outWidth,bounds.outHeight)/bounds.inSampleSize>limit)

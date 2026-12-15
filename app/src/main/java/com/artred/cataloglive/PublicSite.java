@@ -68,7 +68,31 @@ final class PublicSite {
         return html(url, null);
     }
 
-    // Pace foreground, thumbnail and job requests together.
+    // The activity, image loader and JobService share this per-install cooldown.
+    private static volatile android.content.SharedPreferences limits;
+    static void init(android.content.Context context) {
+        limits = context.getApplicationContext().getSharedPreferences("website-limits",0);
+    }
+    static final class Paused extends IOException {
+        Paused(long until) {
+            super("Website verification required or request limit reached. Requests paused until " +
+                    new java.text.SimpleDateFormat("HH:mm", Locale.US).format(new java.util.Date(until)) + ".");
+        }
+    }
+    static void checkPause() throws Paused {
+        if (limits == null) return;
+        long until = limits.getLong("pausedUntil",0);
+        if (until > System.currentTimeMillis()) throw new Paused(until);
+    }
+    static void pause() throws Paused {
+        long until = System.currentTimeMillis() + 60 * 60_000L;
+        if (limits != null) limits.edit().putLong("pausedUntil",until).commit();
+        Log.w(LOG, "Verification detected. Pausing website requests for one hour.");
+        throw new Paused(until);
+    }
+
+    // Serialize HTML reads, including the response check, so queued reads can stop.
+
     private static long nextRequest;
     private static synchronized void pace() throws InterruptedIOException {
         long wait = nextRequest - android.os.SystemClock.elapsedRealtime();
@@ -77,10 +101,11 @@ final class PublicSite {
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("Request cancelled");
         }
-        nextRequest = android.os.SystemClock.elapsedRealtime() + 1450;
+        nextRequest = android.os.SystemClock.elapsedRealtime() + 2500;
     }
 
-    static Document html(String url, Network network) throws IOException {
+    static synchronized Document html(String url, Network network) throws IOException {
+        checkPause();
         pace();
         HttpsURLConnection connection = open(url, "text/html,application/xhtml+xml", false, network);
         try {
@@ -99,7 +124,7 @@ final class PublicSite {
                 Document doc = Jsoup.parse(new String(output.toByteArray(), StandardCharsets.UTF_8),
                         connection.getURL().toExternalForm());
                 if ("Security Check".equalsIgnoreCase(doc.title()))
-                    throw invalid(url,"Website verification required. Please try later.");
+                    pause();
                 return doc;
             }
         } catch (java.net.SocketTimeoutException timeout) {
@@ -113,6 +138,7 @@ final class PublicSite {
         URI uri = resolve(ORIGIN, url);
         for (int redirects = 0; redirects <= 5; redirects++) {
             checkInterrupted();
+            checkPause();
             if (!(media ? mediaHost(uri) : official(uri))) throw new IOException("Unsupported HTTPS URL " + url);
             HttpsURLConnection connection = (HttpsURLConnection) (network == null
                     ? uri.toURL().openConnection() : network.openConnection(uri.toURL()));
@@ -125,6 +151,7 @@ final class PublicSite {
             try {
                 int status = connection.getResponseCode();
                 if (!media || status != 200) Log.i(LOG, "HTTP " + status + " " + uri);
+                if (status == 429) pause();
                 if (status == 200) {
                     handedOff = true;
                     return connection;

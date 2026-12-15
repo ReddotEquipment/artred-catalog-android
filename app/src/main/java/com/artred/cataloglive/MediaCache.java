@@ -55,6 +55,16 @@ final class MediaCache {
         AtomicFile atomic = new AtomicFile(file);
         try {
             String type = PublicSite.mime(connection);
+            if ("text/html".equals(type)) {
+                try (InputStream in = connection.getInputStream()) {
+                    byte[] header = new byte[8192];
+                    int n=0, count;
+                    while (n<header.length && (count=in.read(header,n,header.length-n))>0) n+=count;
+                    if (new String(header,0,n,java.nio.charset.StandardCharsets.UTF_8)
+                            .toLowerCase(Locale.US).contains("<title>security check</title>")) PublicSite.pause();
+                }
+                throw PublicSite.invalid(url,"Unexpected HTML response");
+            }
             if (!pdf && !type.matches("image/(jpeg|jpg|png|webp|gif|avif|bmp)") && !"application/octet-stream".equals(type)) {
                 throw PublicSite.invalid(url, "Unexpected image response");
             }

@@ -25,6 +25,9 @@ import org.json.JSONObject;
 final class CatalogRepository {
     static final String CATALOG = "catalog";
     static final String NEWS = "news";
+    static final String NEWS_URL = PublicSite.ORIGIN + "/?page_id=15729";
+    static final String MORE = "news|";
+    private final long freshnessMillis;
     static final String PRODUCT_PREFIX = "product|";
     static final String ARTICLE_PREFIX = "article|";
     private static final Object[] CACHE_LOCKS = new Object[16];
@@ -41,6 +44,12 @@ final class CatalogRepository {
     }
 
     CatalogRepository(Context context, SiteParser.Pages pages, Network network) {
+        this(context,pages,network,30*60_000L);
+    }
+
+    CatalogRepository(Context context, SiteParser.Pages pages, Network network, long freshnessMillis) {
+        PublicSite.init(context);
+        this.freshnessMillis = freshnessMillis;
         folder = new File(context.getFilesDir(), "web-content-v1");
         this.pages = pages;
         media = new MediaCache(context.getCacheDir(),network);
@@ -66,6 +75,11 @@ final class CatalogRepository {
     static boolean validKey(String key) {
         if (key == null || key.length() > 500) return false;
         if (key.equals(CATALOG) || key.equals(NEWS)) return true;
+        if (key.startsWith(MORE)) {
+            String url = key.substring(MORE.length());
+            return url.startsWith(NEWS_URL+"&") && url.equals(PublicSite.pageUrl(NEWS_URL,url))
+                    && url.matches(".*&paged=[0-9]{1,3}(&.*)?");
+        }
         if (key.startsWith(PRODUCT_PREFIX)) return SiteParser.isProduct(key.substring(PRODUCT_PREFIX.length()));
         return key.startsWith(ARTICLE_PREFIX) && SiteParser.isNews(key.substring(ARTICLE_PREFIX.length()));
     }
@@ -76,7 +90,13 @@ final class CatalogRepository {
             if (fromCache != null) fromCache.accept(previous);
             try {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Website check interrupted.");
-                Update update = refresh(key, previous,fromCache);
+                PublicSite.checkPause();
+                long age = previous == null ? Long.MAX_VALUE : System.currentTimeMillis()-previous.optLong("syncedAt");
+                if (age>=0 && age<freshnessMillis) {
+                    Log.i(PublicSite.LOG,"Fresh cache "+key);
+                    return new Update(previous,"");
+                }
+                Update update = refresh(key, previous);
                 if (update.warning.isEmpty() && (CATALOG.equals(key) || NEWS.equals(key))) {
                     try {
                         return new Update(update.data, update.warning, notifications.record(key, update.data));
@@ -102,28 +122,7 @@ final class CatalogRepository {
     }
 
     private String notificationImage(JSONObject item) throws IOException, JSONException {
-        boolean news = "news".equals(item.getString("page"));
-        String cardImage = item.optString("image");
-        if (!news && !cardImage.isEmpty()) return cardImage;
-
-        String key = (news ? ARTICLE_PREFIX : PRODUCT_PREFIX) + item.getString("url");
-        synchronized (cacheLock(key)) {
-            JSONObject details = cached(key);
-            if (details == null) details = refresh(key, null,null).data;
-            if (!news) {
-                JSONArray photos = details.getJSONArray("photos");
-                return photos.optString(0);
-            }
-            JSONArray cover = details.optJSONArray("cover");
-            if (cover != null) return cover.optString(1);
-            // Older cached articles stored every image alongside the text.
-            JSONArray body = details.getJSONArray("body");
-            for (int i = 0; i < body.length(); i++) {
-                JSONArray block = body.getJSONArray(i);
-                if ("image".equals(block.optString(0))) return block.optString(1);
-            }
-            return "";
-        }
+        return item.optString("image");
     }
 
     private static Object cacheLock(String key) {
@@ -138,7 +137,7 @@ final class CatalogRepository {
         }
     }
 
-    private Update refresh(String key, JSONObject previous, Consumer<JSONObject> progress) throws IOException, JSONException {
+    private Update refresh(String key, JSONObject previous) throws IOException, JSONException {
         JSONObject data;
         String warning = "";
         switch (key) {
@@ -148,18 +147,13 @@ final class CatalogRepository {
                 warning = result.warning;
                 break;
             case NEWS:
-                SiteParser.Listing news = SiteParser.listing(pages, PublicSite.ORIGIN + "/?page_id=15729", true, partial -> {
-                    if (progress != null && previous == null) {
-                        JSONObject snapshot = new JSONObject().put("items",partial.items).put("pages",partial.pages);
-                        progress.accept(snapshot);
-                        try { write(NEWS,snapshot); } catch (IOException ignored) {}
-                    }
-                });
-                Log.i(PublicSite.LOG, "News pages=" + news.pages + " articles=" + news.items.length());
-                data = new JSONObject().put("items", news.items).put("pages", news.pages);
+                data = newsPage(NEWS_URL);
+                if (previous!=null) collectRecentNews(data,previous);
                 break;
             default:
-                if (key.startsWith(PRODUCT_PREFIX)) {
+                if (key.startsWith(MORE)) {
+                    data = newsPage(key.substring(MORE.length()));
+                } else if (key.startsWith(PRODUCT_PREFIX)) {
                     String url = key.substring(PRODUCT_PREFIX.length());
                     data = SiteParser.product(pages.read(url));
                     JSONArray candidates = data.getJSONArray("pdfs"), valid = new JSONArray();
@@ -182,12 +176,49 @@ final class CatalogRepository {
                 }
         }
         try {
+            if (warning.isEmpty()) data.put("syncedAt",System.currentTimeMillis());
             write(key, data);
         } catch (IOException failed) {
             Log.w(PublicSite.LOG, "Could not write cached data: " + key, failed);
             warning = warning.isEmpty() ? "Could not save this update for offline use." : warning;
         }
         return new Update(data, warning);
+    }
+
+    // A burst of new posts can push every previously seen headline off page one.
+    // Only in that case, follow pages until we reach the previous baseline.
+    private void collectRecentNews(JSONObject first, JSONObject previous) throws IOException, JSONException {
+        java.util.Set<String> old = new java.util.HashSet<>();
+        JSONArray known = previous.getJSONArray("items");
+        for (int i=0;i<known.length();i++) old.add(known.getJSONObject(i).getString("id"));
+        if (old.isEmpty()) return;
+        java.util.Set<String> visited = new java.util.HashSet<>();
+        JSONObject page = first;
+        JSONArray recent = new JSONArray();
+        while (true) {
+            JSONArray rows = page.getJSONArray("items");
+            for (int i=0;i<rows.length();i++) {
+                JSONObject row = rows.getJSONObject(i);
+                if (old.contains(row.getString("id"))) {
+                    if (recent.length()>0) first.put("additionalNews",recent);
+                    return;
+                }
+                if (page!=first) recent.put(row);
+            }
+            String next = page.optString("next");
+            if (next.isEmpty()) break;
+            if (!visited.add(next) || visited.size()>99) throw PublicSite.invalid(next,"Pagination loop");
+            page = newsPage(next);
+            page.put("syncedAt",System.currentTimeMillis());
+            write(MORE+next,page);
+        }
+        if (recent.length()>0) first.put("additionalNews",recent);
+    }
+
+    private JSONObject newsPage(String url) throws IOException, JSONException {
+        SiteParser.Listing news = SiteParser.listing(pages,url,true);
+        Log.i(PublicSite.LOG,"News page="+news.pages+" of "+news.total+" articles="+news.items.length());
+        return new JSONObject().put("items",news.items).put("pages",news.total).put("next",news.next);
     }
 
     private Update catalog(JSONObject previous) throws IOException, JSONException {
@@ -215,6 +246,7 @@ final class CatalogRepository {
                 successful++;
                 Log.i(PublicSite.LOG, "Category " + key + " pages=" + list.pages + " products=" + list.items.length());
             } catch (IOException failed) {
+                if (failed instanceof PublicSite.Paused) throw failed;
                 Log.w(PublicSite.LOG, failed.getMessage());
                 if (firstFailure.isEmpty()) firstFailure = failed.getMessage();
                 JSONObject prior = old.get(key);

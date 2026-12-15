@@ -72,6 +72,8 @@ final class ContentNotifications {
         Map<String, JSONObject> items = new LinkedHashMap<>();
         if (news) {
             collect(items, data.getJSONArray("items"), null);
+            JSONArray more = data.optJSONArray("additionalNews");
+            if (more!=null) collect(items,more,null);
         } else {
             JSONArray groups = data.getJSONArray("groups");
             for (int i = 0; i < groups.length(); i++) {
@@ -191,7 +193,7 @@ final class ContentNotifications {
             JSONObject destination = new JSONObject().put("id", id).put("url", url);
             if (news) {
                 destination.put("page", "news").put("title", item.getString("title"))
-                        .put("date", item.optString("date"));
+                        .put("date", item.optString("date")).put("image", item.optString("image"));
             } else {
                 destination.put("page", "product").put("model", item.getString("model")).put("category", category)
                         .put("image", item.optString("image")).put("subtitle", item.optString("subtitle"));
@@ -227,7 +229,7 @@ final class ContentNotifications {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(context, CHANNEL) : new Notification.Builder(context);
         builder.setSmallIcon(R.drawable.artred_notification)
-                .setColor(0xFF00796F)
+                .setColor(0xFF095EC7)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(content);

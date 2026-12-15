@@ -4,9 +4,11 @@ const screen = document.querySelector("#screen");
 const nav = document.querySelector("#tabs");
 const announcement = document.querySelector("#announcement");
 const contactDialog = document.querySelector("#contact-dialog");
-const tabs = { home: "Home", products: "Catalog", saved: "Saved", news: "News" };
+const tabs = { home: "Home", products: "Catalog", saved: "Saved", news: "News", company: "Company" };
 const email = "info@artredclean.com";
 let newsPageIndex = 0;
+const newsKeys = ["news"];
+function newsKey() { return newsKeys[newsPageIndex]; }
 const states = new Map();
 const productById = new Map();
 const newsById = new Map();
@@ -31,6 +33,7 @@ const shapes = {
   products: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
   news: '<rect x="4" y="3" width="16" height="18"/><path d="M8 8h8m-8 4h8m-8 4h5"/>',
   saved: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  company: '<path d="M3 21h18M5 21V5l10-2v18m4 0V10h-4M8 9h4m-4 4h4m-4 4h4"/>',
   home: '<path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3Z"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
@@ -100,7 +103,7 @@ function stateKey(path) {
   }
   if (path.page === "news") {
     const article = getArticle(path.id);
-    return article ? "article|" + article.url : "news";
+    return article ? "article|" + article.url : newsKey();
   }
   return "";
 }
@@ -149,20 +152,18 @@ window.catalogUpdate = (key, data, loading, error) => {
   const previous = state(key);
   states.set(key, { data: data || previous.data, loading, error });
   if (data && key === "catalog") reindex(data);
-  if (data && key === "news") {
-    newsById.clear();
+  if (data && key === "news" && !data.next && data.items.length>5 && data.pages>1) {
+    // The previous release cached the entire news archive in one file.
+    data.pages = 1;
+  }
+  if (data && (key === "news" || key.startsWith("news|"))) {
     for (const item of data.items) newsById.set(item.id, item);
   }
   loadRoute();
   const path = route();
-  if (key === "news" && path.page === "news" && path.id && screen.querySelector(".article-photo")) return;
-  if (key === "news" && path.page === "news" && !path.id && loading && previous.data && screen.querySelector(".pager")) {
-    screen.querySelector(".pager").outerHTML = newsPager(data || previous.data);
-    return;
-  }
   if (path.page === "products" && key === "catalog" && screen.querySelector("#search")) updateCatalog();
   else if (path.page === "saved" || stateKey(path) === key ||
-      (key === "catalog" && path.page === "product") || (key === "news" && path.page === "news")) render(false);
+      (key === "catalog" && path.page === "product") || (key === newsKey() && path.page === "news" && path.id && !state(stateKey(path)).data)) render(false);
 };
 
 function modelText(model) {
@@ -179,8 +180,11 @@ function requestStatus(key) {
   if (!error) {
     return loading && !data ? '<p class="request-status" role="status">Loading from ARTRED…</p>' : "";
   }
-  const message = error.includes("verification required") ?
-    (data ? "Website verification required. Showing saved content." : "The website requires verification. Please try again later.") : data ? "Refresh incomplete. Showing available cached content." : "Could not load from ARTRED.";
+  if (error.includes("verification required")) {
+    return '<div class="request-status request-error"><div>' + text(error) +
+      (data ? ' Showing saved content.' : '') + '</div><button class="button" data-retry="' + text(key) + '">Retry</button></div>';
+  }
+  const message = data ? "Refresh incomplete. Showing available cached content." : "Could not load from ARTRED.";
   return '<div class="request-status request-error"><div><span role="status">' + text(message) + '</span>' +
     '<details><summary>Connection details</summary>' + text(error) + '</details></div>' +
     '<button type="button" class="button" data-retry="' + text(key) + '">Retry</button></div>';
@@ -339,10 +343,10 @@ function savedPage() {
 }
 
 function newsPager(list) {
-  const total = Math.ceil((list?.items.length || 0)/5);
+  const total = Math.max(list?.pages || 1,state("news").data?.pages || 1);
   return total>1 ?
     `<div class="pager"><button data-step="-1" ${!newsPageIndex?"disabled":""}>Previous</button>
-    ${newsPageIndex+1} / ${total}<button data-step="1" ${newsPageIndex+1>=total?"disabled":""}>Next</button></div>` : "";
+    ${newsPageIndex+1} / ${total}<button data-step="1" ${!list?.next?"disabled":""}>Next</button></div>` : "";
 }
 
 function newsPage(id) {
@@ -359,14 +363,34 @@ function newsPage(id) {
       (article ? blocks(article.body) : "") + '<a class="text-link" href="' +
       text(item.url) + '">Read on ARTRED website ' + icon("arrow", 15) + "</a>";
   }
-  const list = state("news").data;
-  const total = Math.ceil((list?.items.length || 0)/5);
-  newsPageIndex = Math.min(newsPageIndex,Math.max(total-1,0));
-  const articles = (list?.items || []).slice(newsPageIndex*5,newsPageIndex*5+5).map(item =>
+  const list = state(newsKey()).data;
+  const earlier = new Set();
+  for (const key of newsKeys.slice(0,newsPageIndex)) {
+    for (const item of state(key).data?.items || []) earlier.add(item.id);
+  }
+  const articles = (list?.items || []).filter(item => !earlier.has(item.id)).map(item =>
     `<a class="news-entry" data-news href="#news/${encodeURIComponent(item.id)}">
-      <div class="cover">${icon("news",25)}<img src="/media?kind=cover&amp;source=${encodeURIComponent(item.url)}&amp;revision=${imageRevision}" alt=""></div>
+      <div class="cover">${icon("news",25)}${item.image ? image(item.image,"news-photo","") : ""}</div>
       <h2>${text(item.title)}</h2>${icon("arrow",17)}</a>`).join("");
-  return heading("News") + requestStatus("news") + articles + newsPager(list);
+  return heading("News") + requestStatus(newsKey()) + articles + newsPager(list);
+}
+
+function companyPage() {
+  return heading("Company") + `
+    <section class="company-card">
+      <h2>ARTRED Smart Tech</h2>
+      <p>ARTRED supplies manual and electric sweepers, ride-on sweepers and floor scrubbers to customers around the world.</p>
+    </section>
+    <a class="video-card" href="https://www.youtube.com/channel/UCAkkXiDOJC9l-wuuz0QaPbA">
+      <span class="video-cover" aria-hidden="true">${icon("video",52)}</span>
+      <span class="video-caption">Watch ARTRED on YouTube ${icon("arrow",18)}</span>
+    </a>
+    <section class="company-body">
+      <h2>Company profile</h2>
+      <p>Based in China, ARTRED makes cleaning equipment for spaces ranging from narrow aisles to large industrial floors.</p>
+      <img src="media/artred-factory.jpg" alt="The ARTRED factory" width="1000" height="695">
+      <p>We work with Zhoushan Linkcare Co., Ltd. on exports and overseas logistics through the Zhoushan Port Comprehensive Bonded Zone.</p>
+    </section>`;
 }
 
 function updatesPage() {
@@ -418,6 +442,7 @@ function render(resetScroll = true) {
     case "product": section = productPage(id); break;
     case "saved": section = savedPage(); break;
     case "news": section = newsPage(id); break;
+    case "company": section = companyPage(); break;
     case "home": section = homePage(); break;
     case "updates": section = updatesPage(); break;
     default: section = catalogPage();
@@ -456,7 +481,16 @@ document.addEventListener("click", event => {
     return;
   }
   const step = event.target.closest("[data-step]");
-  if (step) { newsPageIndex += Number(step.dataset.step); render(); return; }
+  if (step) {
+    if (Number(step.dataset.step)>0) {
+      const url = state(newsKey()).data?.next;
+      if (!url || newsKeys.slice(0,newsPageIndex+1).includes("news|"+url)) return;
+      newsKeys[++newsPageIndex] = "news|"+url;
+    } else newsPageIndex = Math.max(0,newsPageIndex-1);
+    loadRoute();
+    render();
+    return;
+  }
   const color = event.target.closest("[data-color]");
   if (color) {
     const track = screen.querySelector("[data-gallery-track]");

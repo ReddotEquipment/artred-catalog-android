@@ -24,4 +24,9 @@ assert "FIXTURES PASS" in baseline and "daily website notification" not in basel
 assert "Posted daily website notification: 1 entries" in run(1)
 assert "Updated daily website notification: 2 entries" in run(2)
 assert run(2).count("daily website notification") == 2
-print("PASS: discovery, deduplication, pagination, loop, cache, specs, no cover, baseline, single, digest, repeat")
+assert "Requests paused until" in run(3)
+adb("shell","am","force-stop",package)
+assert "Requests paused until" in run(4)
+adb("shell","am","force-stop",package)
+assert "FIXTURES PASS" in run(0,True)
+print("PASS: thumbnail, deferred pages, fresh cache, persistent pause, discovery, deduplication, pagination, loop, cache, specs, no cover, baseline, single, digest, repeat")

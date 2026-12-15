@@ -9,7 +9,8 @@ final class SiteParser {
     interface Pages { Document read(String url) throws IOException; }
     static final class Listing {
         final JSONArray items = new JSONArray();
-        int pages;
+        int pages, total;
+        String next = "";
     }
 
     static boolean isProduct(String url) {
@@ -46,15 +47,15 @@ final class SiteParser {
     }
 
     static Listing listing(Pages source, String start, boolean news) throws IOException, JSONException {
-        return listing(source,start,news,null);
-    }
-
-    interface Progress { void show(Listing list) throws JSONException; }
-    static Listing listing(Pages source,String start,boolean news,Progress progress) throws IOException,JSONException {
         Listing list = new Listing();
         Set<String> ids = new HashSet<>(), visited = new HashSet<>();
         String url = start;
-        int last = 1;
+        if (news && start.contains("&paged=")) {
+            int requested = Integer.parseInt(start.split("&paged=")[1].split("&")[0]);
+            if (requested<2 || requested>100) throw PublicSite.invalid(start,"Invalid news page");
+            list.pages=requested-1;
+        }
+        int last = list.pages+1;
         while (url != null) {
             if (!visited.add(url) || ++list.pages > 100) throw PublicSite.invalid(url, "Pagination loop");
             Document doc = source.read(url);
@@ -84,11 +85,15 @@ final class SiteParser {
                 last = Math.max(last,page);
                 if (page != list.pages + 1) continue;
                 String candidate = PublicSite.pageUrl(url,a.attr("href"));
-                if (candidate.startsWith(start + "&") && candidate.matches(".*[&]paged="+page+"(&.*)?"))
+                if (candidate.startsWith((news ? CatalogRepository.NEWS_URL : start) + "&") && candidate.matches(".*[&]paged="+page+"(&.*)?"))
                     next = candidate;
             }
             if (list.pages < last && next == null) throw PublicSite.invalid(url,"Missing next page");
-            if (progress != null && next != null) progress.show(list);
+            if (news) {
+                list.total=last;
+                list.next=next==null ? "" : next;
+                break;
+            }
             url = next;
         }
         return list;
