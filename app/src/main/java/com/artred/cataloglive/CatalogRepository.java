@@ -37,6 +37,7 @@ final class CatalogRepository {
     private final SiteParser.Pages pages;
     private final MediaCache media;
     private final File folder;
+    private final android.content.res.AssetManager assets;
     private final ContentNotifications notifications;
 
     CatalogRepository(Context context, SiteParser.Pages pages) {
@@ -51,6 +52,7 @@ final class CatalogRepository {
         PublicSite.init(context);
         this.freshnessMillis = freshnessMillis;
         folder = new File(context.getFilesDir(), "web-content-v1");
+        assets=context.getAssets();
         this.pages = pages;
         media = new MediaCache(context.getCacheDir(),network);
         notifications = new ContentNotifications(context, network);
@@ -87,12 +89,13 @@ final class CatalogRepository {
     Update load(String key, Consumer<JSONObject> fromCache) {
         synchronized (cacheLock(key)) {
             JSONObject previous = cached(key);
+            if (previous==null && CATALOG.equals(key) && freshnessMillis>0) previous=bundled();
             if (fromCache != null) fromCache.accept(previous);
             try {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Website check interrupted.");
                 PublicSite.checkPause();
                 long age = previous == null ? Long.MAX_VALUE : System.currentTimeMillis()-previous.optLong("syncedAt");
-                if (age>=0 && age<freshnessMillis) {
+                if (age>=0 && age<(CATALOG.equals(key) || key.startsWith(PRODUCT_PREFIX) ? freshnessMillis*48 : freshnessMillis)) {
                     Log.i(PublicSite.LOG,"Fresh cache "+key);
                     return new Update(previous,"");
                 }
@@ -127,6 +130,19 @@ final class CatalogRepository {
 
     private static Object cacheLock(String key) {
         return CACHE_LOCKS[(key.hashCode() & Integer.MAX_VALUE) % CACHE_LOCKS.length];
+    }
+
+    private JSONObject bundled() {
+        try (java.io.InputStream in=assets.open("catalog/catalog.json");
+             java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()) {
+            byte[] buffer=new byte[8192];
+            for (int n;(n=in.read(buffer))!=-1;) out.write(buffer,0,n);
+            Log.i(PublicSite.LOG,"Loaded bundled catalog");
+            return new JSONObject(out.toString("UTF-8"));
+        } catch (IOException | JSONException error) {
+            Log.e(PublicSite.LOG,"Missing bundled catalog",error);
+            return null;
+        }
     }
 
     JSONObject cached(String key) {
@@ -255,7 +271,7 @@ final class CatalogRepository {
             }
             groups.put(group);
         }
-        if (previous != null && categories.size()<old.size() && !categories.keySet().containsAll(old.keySet()))
+        if (previous != null && !previous.optBoolean("bundled") && categories.size()<old.size() && !categories.keySet().containsAll(old.keySet()))
             throw new IOException("Incomplete category navigation");
         if (successful == 0) throw new IOException(firstFailure);
         return new Update(new JSONObject().put("groups", groups), firstFailure);

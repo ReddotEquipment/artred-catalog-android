@@ -181,8 +181,11 @@ function requestStatus(key) {
     return loading && !data ? '<p class="request-status" role="status">Loading from ARTRED…</p>' : "";
   }
   if (error.includes("verification required")) {
-    return '<div class="request-status request-error"><div>' + text(error) +
-      (data ? ' Showing saved content.' : '') + '</div><button class="button" data-retry="' + text(key) + '">Retry</button></div>';
+    return '<div class="request-status request-error"><div>ARTRED needs a website check to update.' +
+      (data ? ' You can still browse saved content.' : '') + '</div><button class="button" data-verify>Verify</button></div>';
+  }
+  if (error.includes("Request limit reached")) {
+    return '<div class="request-status request-error">' + text(error) + '</div>';
   }
   const message = data ? "Refresh incomplete. Showing available cached content." : "Could not load from ARTRED.";
   return '<div class="request-status request-error"><div><span role="status">' + text(message) + '</span>' +
@@ -497,6 +500,10 @@ document.addEventListener("click", event => {
     if (track) track.scrollLeft = Number(color.dataset.color)*track.clientWidth;
     return;
   }
+  if (event.target.closest("[data-verify]")) {
+    window.ArtredAndroid.verifyWebsite();
+    return;
+  }
   const retry = event.target.closest("[data-retry]");
   if (retry) {
     imageRevision++;
@@ -576,6 +583,12 @@ function checkForUpdates() {
   if (products || articles) window.ArtredAndroid.checkUpdates(products, articles);
 }
 
+window.websiteVerified = () => {
+  for (const [key, value] of states) {
+    if (value.error?.includes("verification required")) states.delete(key);
+  }
+  window.catalogReopen();
+};
 window.catalogReopen = () => {
   imageRevision++;
   checkForUpdates();

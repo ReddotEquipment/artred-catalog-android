@@ -13,7 +13,7 @@ def adb(*args):
 def run(phase, reset=False):
     adb("shell", "am", "start", "-W", "-f", "0x10008000", "-n", activity,
         "--ei", "phase", str(phase), "--ez", "reset", str(reset).lower())
-    time.sleep(2)
+    time.sleep(5)
     return adb("logcat", "-d", "--pid", adb("shell", "pidof", package).strip(), "-s", "ArtredLive")
 
 
@@ -24,9 +24,9 @@ assert "FIXTURES PASS" in baseline and "daily website notification" not in basel
 assert "Posted daily website notification: 1 entries" in run(1)
 assert "Updated daily website notification: 2 entries" in run(2)
 assert run(2).count("daily website notification") == 2
-assert "Requests paused until" in run(3)
+assert "Request limit reached" in run(3)
 adb("shell","am","force-stop",package)
-assert "Requests paused until" in run(4)
+assert "Request limit reached" in run(4)
 adb("shell","am","force-stop",package)
 assert "FIXTURES PASS" in run(0,True)
 print("PASS: thumbnail, deferred pages, fresh cache, persistent pause, discovery, deduplication, pagination, loop, cache, specs, no cover, baseline, single, digest, repeat")

@@ -40,16 +40,15 @@ public class ContentRefreshJob extends JobService {
         }
     }
 
-    CatalogRepository createRepository(Network network) {
-        return new CatalogRepository(this, url -> PublicSite.html(url, network), network);
-    }
+
 
     @Override public boolean onStartJob(JobParameters params) {
         Network network = Build.VERSION.SDK_INT >= 28 ? params.getNetwork() : null;
+        SiteBrowser site = new SiteBrowser(this);
         worker = new Thread(() -> {
             Thread current = Thread.currentThread();
             try {
-                CatalogRepository repository = createRepository(network);
+                CatalogRepository repository = new CatalogRepository(this,site,network);
                 CatalogRepository.Update catalog = repository.load(CatalogRepository.CATALOG, null);
                 CatalogRepository.Update news = current.isInterrupted() ? null : repository.load(CatalogRepository.NEWS, null);
                 repository.notifyNewItems(catalog, news);
@@ -57,6 +56,7 @@ public class ContentRefreshJob extends JobService {
                 Log.w(PublicSite.LOG, "Background website check failed", failed);
             } finally {
                 main.post(() -> {
+                    site.destroy();
                     if (worker != current) return;
                     worker = null;
                     jobFinished(params, false);

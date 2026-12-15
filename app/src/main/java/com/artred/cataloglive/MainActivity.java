@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
     private final Set<String> active = ConcurrentHashMap.newKeySet();
     private final AtomicReference<String> pendingNotification = new AtomicReference<>("");
     private WebView web;
+    private SiteBrowser site;
     private CatalogRepository repository;
     private MediaCache media;
     private long lastStart;
@@ -116,7 +117,8 @@ public class MainActivity extends Activity {
     }
 
     CatalogRepository createRepository() {
-        return new CatalogRepository(this, PublicSite::html);
+        site = new SiteBrowser(this);
+        return new CatalogRepository(this, site);
     }
 
     private WebResourceResponse asset(String path, String mime, String charset) {
@@ -131,6 +133,12 @@ public class MainActivity extends Activity {
         String source = uri.getQueryParameter("source");
         if (source == null || source.length() > 2000) return unavailable();
         try {
+            String bundled = "catalog/"+CatalogRepository.digest(source.replaceFirst("[?]auth_key=[^&]+$", ""))+".jpg";
+            try {
+                return new WebResourceResponse("image/jpeg",null,getAssets().open(bundled));
+            } catch (java.io.FileNotFoundException absent) {
+                // Unbundled or updated photos use the normal media cache.
+            }
             File image = media.get(source, false);
             android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
@@ -174,6 +182,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean save(String records) {
             return getSharedPreferences("catalog-favorites", MODE_PRIVATE).edit()
                     .putString("records", records).commit();
+        }
+
+        @JavascriptInterface public void verifyWebsite() {
+            runOnUiThread(() -> {
+                if (site!=null && !isDestroyed() && !isFinishing())
+                    site.verify(MainActivity.this, () -> web.evaluateJavascript("window.websiteVerified()",null));
+            });
         }
 
         @JavascriptInterface public void read(String key) {
@@ -287,6 +302,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         ((FrameLayout) web.getParent()).removeView(web);
+        if (site!=null) site.destroy();
         web.destroy();
         super.onDestroy();
     }

@@ -61,7 +61,7 @@ final class MediaCache {
                     int n=0, count;
                     while (n<header.length && (count=in.read(header,n,header.length-n))>0) n+=count;
                     if (new String(header,0,n,java.nio.charset.StandardCharsets.UTF_8)
-                            .toLowerCase(Locale.US).contains("<title>security check</title>")) PublicSite.pause();
+                            .toLowerCase(Locale.US).contains("<title>security check</title>")) PublicSite.verificationRequired();
                 }
                 throw PublicSite.invalid(url,"Unexpected HTML response");
             }

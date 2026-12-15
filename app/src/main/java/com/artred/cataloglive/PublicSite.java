@@ -5,17 +5,13 @@ import android.util.Log;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import javax.net.ssl.HttpsURLConnection;
-import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
 
 final class PublicSite {
     static final String HOST = "www.artredclean.com";
     static final String ORIGIN = "https://" + HOST;
     static final String LOG = "ArtredLive";
-    private static final int HTML_LIMIT = 2 * 1024 * 1024;
 
     private PublicSite() {}
 
@@ -64,10 +60,6 @@ final class PublicSite {
         return mediaHost(uri) ? uri.toASCIIString() : "";
     }
 
-    static Document html(String url) throws IOException {
-        return html(url, null);
-    }
-
     // The activity, image loader and JobService share this per-install cooldown.
     private static volatile android.content.SharedPreferences limits;
     static void init(android.content.Context context) {
@@ -75,7 +67,7 @@ final class PublicSite {
     }
     static final class Paused extends IOException {
         Paused(long until) {
-            super("Website verification required or request limit reached. Requests paused until " +
+            super(needsVerification() ? "Website verification required." : "Request limit reached. Please try after " +
                     new java.text.SimpleDateFormat("HH:mm", Locale.US).format(new java.util.Date(until)) + ".");
         }
     }
@@ -84,17 +76,30 @@ final class PublicSite {
         long until = limits.getLong("pausedUntil",0);
         if (until > System.currentTimeMillis()) throw new Paused(until);
     }
+    static boolean needsVerification() {
+        return limits!=null && limits.getBoolean("challenge",false)
+                && limits.getLong("pausedUntil",0)>System.currentTimeMillis();
+    }
+    static void verified() {
+        if (limits!=null && limits.getBoolean("challenge",false))
+            limits.edit().remove("challenge").remove("pausedUntil").apply();
+    }
+    static void verificationRequired() throws Paused {
+        long until=System.currentTimeMillis()+60*60_000L;
+        if (limits!=null) limits.edit().putBoolean("challenge",true).putLong("pausedUntil",until).apply();
+        throw new Paused(until);
+    }
     static void pause() throws Paused {
         long until = System.currentTimeMillis() + 60 * 60_000L;
-        if (limits != null) limits.edit().putLong("pausedUntil",until).commit();
-        Log.w(LOG, "Verification detected. Pausing website requests for one hour.");
+        if (limits != null) limits.edit().putBoolean("challenge",false).putLong("pausedUntil",until).apply();
+        Log.w(LOG, "HTTP 429. Pausing website requests for one hour.");
         throw new Paused(until);
     }
 
     // Serialize HTML reads, including the response check, so queued reads can stop.
 
     private static long nextRequest;
-    private static synchronized void pace() throws InterruptedIOException {
+    static synchronized void pace() throws InterruptedIOException {
         long wait = nextRequest - android.os.SystemClock.elapsedRealtime();
         if (wait>0) try { Thread.sleep(wait); }
         catch (InterruptedException e) {
@@ -102,36 +107,6 @@ final class PublicSite {
             throw new InterruptedIOException("Request cancelled");
         }
         nextRequest = android.os.SystemClock.elapsedRealtime() + 2500;
-    }
-
-    static synchronized Document html(String url, Network network) throws IOException {
-        checkPause();
-        pace();
-        HttpsURLConnection connection = open(url, "text/html,application/xhtml+xml", false, network);
-        try {
-            String type = mime(connection);
-            if (!"text/html".equals(type) && !"application/xhtml+xml".equals(type)) {
-                throw invalid(url, "Expected HTML");
-            }
-            try (java.io.InputStream input = connection.getInputStream();
-                 java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
-                byte[] buffer = new byte[8192];
-                for (int count; (count = input.read(buffer)) != -1;) {
-                    checkInterrupted();
-                    if (output.size() + count > HTML_LIMIT) throw invalid(url, "HTML size limit exceeded");
-                    output.write(buffer, 0, count);
-                }
-                Document doc = Jsoup.parse(new String(output.toByteArray(), StandardCharsets.UTF_8),
-                        connection.getURL().toExternalForm());
-                if ("Security Check".equalsIgnoreCase(doc.title()))
-                    pause();
-                return doc;
-            }
-        } catch (java.net.SocketTimeoutException timeout) {
-            throw new IOException("Read timed out " + url, timeout);
-        } finally {
-            connection.disconnect();
-        }
     }
 
     static HttpsURLConnection open(String url, String accept, boolean media, Network network) throws IOException {
